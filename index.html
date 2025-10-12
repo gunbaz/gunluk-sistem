@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Günlük Takip Sistemi - Namaz, Spor, Çalışma ve Oyun Dengesi">
+    <meta name="theme-color" content="#1a1a2e">
+    <title>Günlük Takip Sistemi</title>
+
+    <!-- Google Identity Services -->
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+
+    <!-- Stylesheet -->
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+    <div id="app">
+        <!-- LOGIN SCREEN -->
+        <div id="login-screen">
+            <div class="login-container">
+                <div class="login-header">
+                    <h1>📅 Günlük Takip Sistemi</h1>
+                    <p>Namaz, Spor, Çalışma ve Oyun Dengeni Yönet</p>
+                </div>
+                <div class="login-content">
+                    <button id="google-signin-btn" class="btn btn-primary btn-large">
+                        <svg width="24" height="24" viewBox="0 0 24 24">
+                            <path fill="#fff" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                            <path fill="#fff" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                            <path fill="#fff" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+                            <path fill="#fff" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+                        </svg>
+                        Google ile Giriş Yap
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- CALENDAR SETUP SCREEN -->
+        <div id="calendar-setup-screen" style="display: none;">
+            <div class="setup-container">
+                <div class="setup-header">
+                    <h2>📝 İlk Kurulum</h2>
+                    <p>Google Calendar takvimlerini ayarlayalım (Tek sefer)</p>
+                </div>
+                <div class="setup-instructions">
+                    <ol>
+                        <li>Google Calendar'a git: <a href="https://calendar.google.com" target="_blank">calendar.google.com</a></li>
+                        <li>Sol menüden "+" butonuna tıklayarak 5 yeni takvim oluştur:
+                            <ul>
+                                <li>🕌 Namaz Takibi</li>
+                                <li>💪 Spor</li>
+                                <li>🎯 Tam Odak</li>
+                                <li>📚 Düz Çalışma</li>
+                                <li>✅ Tamamlanan</li>
+                            </ul>
+                        </li>
+                        <li>Her takvime tıkla → "Ayarlar ve Paylaşım" → "Takvimi entegre et" bölümünden <strong>Takvim Kimliği</strong>'ni kopyala</li>
+                        <li>Aşağıya yapıştır:</li>
+                    </ol>
+                </div>
+                <div class="setup-form">
+                    <div class="form-group">
+                        <label for="namaz-calendar-id">🕌 Namaz Takibi Takvim ID:</label>
+                        <input type="text" id="namaz-calendar-id" placeholder="ornek@group.calendar.google.com">
+                    </div>
+                    <div class="form-group">
+                        <label for="spor-calendar-id">💪 Spor Takvim ID:</label>
+                        <input type="text" id="spor-calendar-id" placeholder="ornek@group.calendar.google.com">
+                    </div>
+                    <div class="form-group">
+                        <label for="odak-calendar-id">🎯 Tam Odak Takvim ID:</label>
+                        <input type="text" id="odak-calendar-id" placeholder="ornek@group.calendar.google.com">
+                    </div>
+                    <div class="form-group">
+                        <label for="calisma-calendar-id">📚 Düz Çalışma Takvim ID:</label>
+                        <input type="text" id="calisma-calendar-id" placeholder="ornek@group.calendar.google.com">
+                    </div>
+                    <div class="form-group">
+                        <label for="tamamlanan-calendar-id">✅ Tamamlanan Takvim ID:</label>
+                        <input type="text" id="tamamlanan-calendar-id" placeholder="ornek@group.calendar.google.com">
+                    </div>
+                    <button id="save-calendars-btn" class="btn btn-primary btn-large">Kaydet ve Başla</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- DASHBOARD -->
+        <div id="dashboard" style="display: none;">
+            <!-- HEADER -->
+            <header class="dashboard-header">
+                <div class="header-left">
+                    <h1>📅 Günlük Takip</h1>
+                    <span id="current-date" class="current-date"></span>
+                </div>
+                <div class="header-right">
+                    <span id="user-email" class="user-email"></span>
+                    <button id="signout-btn" class="btn btn-secondary">Çıkış</button>
+                </div>
+            </header>
+
+            <div class="dashboard-content">
+                <!-- NAMAZ TAKİBİ -->
+                <section id="namaz-section" class="card">
+                    <h2>🕌 Namaz Takibi</h2>
+
+                    <!-- Liste görünümü -->
+                    <div class="namaz-list" id="namaz-list">
+                        <!-- Dynamically filled by ui.js -->
+                    </div>
+
+                    <!-- İstatistikler -->
+                    <div class="namaz-stats-container">
+                        <h3>📊 İstatistikler</h3>
+                        <div id="namaz-stats">
+                            <!-- Dynamically filled by ui.js -->
+                        </div>
+                    </div>
+                </section>
+
+                <!-- SPOR PROGRAMI -->
+                <section id="spor-section" class="card">
+                    <h2>💪 Spor Programı</h2>
+                    <div id="spor-content">
+                        <!-- Dynamically filled by ui.js -->
+                    </div>
+
+                    <!-- İstatistikler -->
+                    <div class="spor-stats-container">
+                        <h3>📊 İstatistikler</h3>
+                        <div id="spor-stats">
+                            <!-- Dynamically filled by ui.js -->
+                        </div>
+                    </div>
+                </section>
+
+                <!-- TAM ODAK ÇALIŞMA -->
+                <section id="odak-section" class="card">
+                    <h2>🎯 Tam Odak Çalışma</h2>
+                    <div id="odak-content">
+                        <!-- Dynamically filled by ui.js -->
+                    </div>
+
+                    <!-- İstatistikler -->
+                    <div class="odak-stats-container">
+                        <h3>📊 İstatistikler</h3>
+                        <div id="odak-stats">
+                            <!-- Dynamically filled by ui.js -->
+                        </div>
+                    </div>
+                </section>
+
+                <!-- OYUN-ÇALIŞMA SİSTEMİ -->
+                <section id="oyun-section" class="card">
+                    <h2>🎮 Oyun-Çalışma Sistemi</h2>
+
+                    <!-- Borç Göstergesi -->
+                    <div class="borc-display" id="borc-display">
+                        <div class="borc-header">
+                            <span class="borc-label">⚠️ Mevcut Borç:</span>
+                            <div class="borc-header-right">
+                                <span class="borc-value" id="borc-value">0 / 25 dakika</span>
+                                <button class="btn-icon" id="btn-borc-edit" title="Borcu Düzenle">✏️</button>
+                            </div>
+                        </div>
+                        <div class="borc-progress">
+                            <div class="borc-progress-bar" id="borc-progress-bar" style="width: 0%"></div>
+                        </div>
+                    </div>
+
+                    <!-- Oyun Butonları -->
+                    <div class="oyun-buttons">
+                        <h3>Oyun Ekle:</h3>
+                        <div class="button-grid">
+                            <button class="btn btn-game" id="btn-lol-arena">🎮 LoL Arena</button>
+                            <button class="btn btn-game" id="btn-lol-tft">♟️ LoL TFT</button>
+                            <button class="btn btn-game" id="btn-dead-cells">⚔️ Dead Cells</button>
+                        </div>
+                    </div>
+
+                    <!-- Borç Ödeme -->
+                    <div class="borc-ode-section" id="borc-ode-section" style="display: none;">
+                        <h3>Borç Öde:</h3>
+                        <button class="btn btn-primary" id="btn-borc-ode">Çalışmaya Başla (<span id="borc-ode-sure">0</span>dk)</button>
+                    </div>
+
+                    <!-- Bugünün Oyunları -->
+                    <div class="oyun-gecmis">
+                        <h3>Bugün:</h3>
+                        <div id="bugun-oyunlar"></div>
+                    </div>
+                </section>
+
+                <!-- İSTATİSTİKLER -->
+                <section id="stats-section" class="card">
+                    <h2>📊 Bu Hafta</h2>
+                    <div id="stats-content">
+                        <!-- Dynamically filled by ui.js -->
+                    </div>
+                </section>
+            </div>
+        </div>
+
+        <!-- OYUN TIMER MODAL (TAM EKRAN) -->
+        <div id="oyun-timer-modal" class="modal-fullscreen" style="display: none;">
+            <div class="modal-content-fullscreen">
+                <div class="timer-header">
+                    <button class="modal-close" id="oyun-timer-close-btn">&times;</button>
+                    <h2 id="timer-oyun-adi">🎮 Oyun</h2>
+                    <p id="timer-oyun-detay">Detay</p>
+                </div>
+
+                <div class="timer-display">
+                    <svg class="timer-ring" width="300" height="300">
+                        <circle class="timer-ring-bg" cx="150" cy="150" r="130" />
+                        <circle class="timer-ring-progress" id="timer-ring-progress" cx="150" cy="150" r="130" />
+                    </svg>
+                    <div class="timer-text">
+                        <span id="timer-countdown">15:00</span>
+                    </div>
+                </div>
+
+                <div class="timer-controls">
+                    <button id="timer-start-btn" class="btn btn-primary btn-large">▶ BAŞLA</button>
+                    <button id="timer-pause-btn" class="btn btn-secondary btn-large" style="display: none;">⏸ PAUSE</button>
+                    <button id="timer-sonra-btn" class="btn btn-warning">Sonra Çalışacağım</button>
+                </div>
+
+                <div class="timer-warning">
+                    ⚠️ Süre dolmadan oyuna dönemezsiniz
+                </div>
+            </div>
+        </div>
+
+        <!-- GENEL MODAL -->
+        <div id="general-modal" class="modal" style="display: none;">
+            <div class="modal-backdrop"></div>
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h3 id="modal-title">Modal</h3>
+                    <button class="modal-close" id="modal-close-btn">&times;</button>
+                </div>
+                <div class="modal-body" id="modal-body">
+                    <!-- Dynamic content -->
+                </div>
+                <div class="modal-footer" id="modal-footer">
+                    <!-- Dynamic buttons -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts (ES6 Modules) -->
+    <script type="module" src="js/config.js"></script>
+    <script type="module" src="js/auth.js"></script>
+    <script type="module" src="js/calendar.js"></script>
+    <script type="module" src="js/timer.js"></script>
+    <script type="module" src="js/gameSystem.js"></script>
+    <script type="module" src="js/sporSystem.js"></script>
+    <script type="module" src="js/ui.js"></script>
+</body>
+</html>
