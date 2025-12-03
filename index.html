@@ -99,6 +99,17 @@
                 </div>
             </header>
 
+            <!-- OYUNCU İSTATİSTİKLERİ BAR -->
+            <div class="player-stats-bar">
+                <div class="player-stats-left">
+                    <span id="streak-display" class="streak-display">🔥 Streak: <span id="streak-multiplier">x1.0</span></span>
+                </div>
+                <div class="player-stats-right">
+                    <span class="gold-icon">💰</span>
+                    <span id="player-gold" class="player-gold">0</span>
+                </div>
+            </div>
+
             <div class="dashboard-content">
                 <!-- NAMAZ TAKİBİ -->
                 <section id="namaz-section" class="card">
@@ -154,35 +165,25 @@
                 <section id="oyun-section" class="card">
                     <h2>🎮 Oyun-Çalışma Sistemi</h2>
 
-                    <!-- Borç Göstergesi -->
-                    <div class="borc-display" id="borc-display">
-                        <div class="borc-header">
-                            <span class="borc-label">⚠️ Mevcut Borç:</span>
-                            <div class="borc-header-right">
-                                <span class="borc-value" id="borc-value">0 / 25 dakika</span>
-                                <button class="btn-icon" id="btn-borc-edit" title="Borcu Düzenle">✏️</button>
-                            </div>
-                        </div>
-                        <div class="borc-progress">
-                            <div class="borc-progress-bar" id="borc-progress-bar" style="width: 0%"></div>
-                        </div>
-                    </div>
-
                     <!-- Oyun Butonları -->
                     <div class="oyun-buttons">
                         <h3>Oyun Ekle:</h3>
                         <div class="button-grid">
-                            <button class="btn btn-game" id="btn-lol-arena">🎮 LoL Arena</button>
-                            <button class="btn btn-game" id="btn-lol-tft">♟️ LoL TFT</button>
-                            <button class="btn btn-game" id="btn-dead-cells">⚔️ Dead Cells</button>
+                            <button class="btn btn-game" id="btn-lol-arena">
+                                🎮 LoL Arena
+                                <span class="game-fee">500 Altın</span>
+                            </button>
+                            <button class="btn btn-game" id="btn-lol-tft">
+                                ♟️ LoL TFT
+                                <span class="game-fee">500 Altın</span>
+                            </button>
+                            <button class="btn btn-game" id="btn-dead-cells">
+                                ⚔️ Dead Cells
+                                <span class="game-fee">100 Altın</span>
+                            </button>
                         </div>
                     </div>
 
-                    <!-- Borç Ödeme -->
-                    <div class="borc-ode-section" id="borc-ode-section" style="display: none;">
-                        <h3>Borç Öde:</h3>
-                        <button class="btn btn-primary" id="btn-borc-ode">Çalışmaya Başla (<span id="borc-ode-sure">0</span>dk)</button>
-                    </div>
 
                     <!-- Bugünün Oyunları -->
                     <div class="oyun-gecmis">
@@ -196,6 +197,14 @@
                     <h2>📊 Bu Hafta</h2>
                     <div id="stats-content">
                         <!-- Dynamically filled by ui.js -->
+                    </div>
+                </section>
+
+                <!-- ÖDÜL DÜKKANI -->
+                <section id="market-section" class="card">
+                    <h2>🛒 Ödül Dükkanı</h2>
+                    <div id="market-content" class="market-grid">
+                        <!-- Market items will be dynamically filled -->
                     </div>
                 </section>
             </div>
@@ -257,6 +266,8 @@
     <script type="module" src="js/timer.js"></script>
     <script type="module" src="js/gameSystem.js"></script>
     <script type="module" src="js/sporSystem.js"></script>
+    <script type="module" src="js/market.js"></script>
+    <script type="module" src="js/economy.js"></script>
     <script type="module" src="js/ui.js"></script>
 </body>
 </html>

@@ -24,18 +24,18 @@ export async function initAuth() {
     try {
         debugLog('Auth initialization started...');
 
-        // Google Identity Services'in yüklenmesini bekle
-        await waitForGoogleIdentityServices();
+        // TEST MODE: Google Identity Services'i atla
+        // await waitForGoogleIdentityServices();
 
-        // Token client oluştur
-        tokenClient = google.accounts.oauth2.initTokenClient({
-            client_id: CLIENT_ID,
-            scope: SCOPES,
-            callback: handleTokenResponse,
-        });
+        // TEST MODE: Token client oluşturmayı atla
+        // tokenClient = google.accounts.oauth2.initTokenClient({
+        //     client_id: CLIENT_ID,
+        //     scope: SCOPES,
+        //     callback: handleTokenResponse,
+        // });
 
         isInitialized = true;
-        debugLog('Auth initialized successfully');
+        debugLog('Auth initialized successfully (TEST MODE - Google OAuth disabled)');
 
         // Session'da token var mı kontrol et
         const savedToken = sessionStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN);
@@ -98,23 +98,36 @@ function waitForGoogleIdentityServices() {
  */
 export function signIn() {
     return new Promise((resolve, reject) => {
-        if (!isInitialized || !tokenClient) {
-            reject(new Error('Auth henüz başlatılmadı'));
-            return;
-        }
+        // TEST MODE: Google OAuth'u atla, sahte kullanıcı ile giriş yap
+        debugLog('Starting sign in process... (TEST MODE - Bypassing Google OAuth)');
 
-        debugLog('Starting sign in process...');
+        // Sahte token oluştur
+        const fakeToken = 'test_token_' + Date.now();
+        accessToken = fakeToken;
 
-        // Token callback'i için temporary resolver
-        window._authResolver = { resolve, reject };
+        // Token'ı session'a kaydet (1 saat geçerli)
+        const expiresIn = 3600; // 1 saat
+        const expiresAt = Date.now() + (expiresIn * 1000);
 
-        // Giriş popup'ını aç
-        try {
-            tokenClient.requestAccessToken({ prompt: 'consent' });
-        } catch (error) {
-            console.error('Sign in error:', error);
-            reject(error);
-        }
+        sessionStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, JSON.stringify({
+            token: accessToken,
+            expiresAt: expiresAt
+        }));
+
+        debugLog('Fake token saved to session');
+
+        // Sahte kullanıcı bilgilerini oluştur
+        const fakeUserInfo = {
+            email: 'test@example.com',
+            name: 'Test Kullanıcı',
+            picture: 'https://via.placeholder.com/150'
+        };
+
+        sessionStorage.setItem(STORAGE_KEYS.USER_INFO, JSON.stringify(fakeUserInfo));
+        debugLog('Fake user info saved:', fakeUserInfo);
+
+        // Başarılı giriş
+        resolve(true);
     });
 }
 
@@ -175,12 +188,12 @@ function handleTokenResponse(response) {
 export function signOut() {
     debugLog('Signing out...');
 
-    // Token'ı revoke et
-    if (accessToken) {
-        google.accounts.oauth2.revoke(accessToken, () => {
-            debugLog('Token revoked');
-        });
-    }
+    // TEST MODE: Google revoke'u atla
+    // if (accessToken) {
+    //     google.accounts.oauth2.revoke(accessToken, () => {
+    //         debugLog('Token revoked');
+    //     });
+    // }
 
     // Session'ı temizle
     accessToken = null;
@@ -278,6 +291,24 @@ export async function refreshToken() {
  * @returns {Promise<Object>}
  */
 export async function getUserInfo() {
+    // TEST MODE: Sahte kullanıcı bilgisi döndür
+    const cached = getCachedUserInfo();
+    if (cached) {
+        return cached;
+    }
+
+    // Eğer cache'de yoksa sahte bilgi oluştur
+    const fakeUserInfo = {
+        email: 'test@example.com',
+        name: 'Test Kullanıcı',
+        picture: 'https://via.placeholder.com/150'
+    };
+
+    sessionStorage.setItem(STORAGE_KEYS.USER_INFO, JSON.stringify(fakeUserInfo));
+    return fakeUserInfo;
+
+    // Orijinal kod (TEST MODE'da kullanılmıyor):
+    /*
     const token = getAccessToken();
 
     if (!token) {
@@ -305,6 +336,7 @@ export async function getUserInfo() {
         console.error('Get user info error:', error);
         throw error;
     }
+    */
 }
 
 /**

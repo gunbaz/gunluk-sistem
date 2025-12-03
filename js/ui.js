@@ -6,7 +6,9 @@ import * as auth from './auth.js';
 import * as calendar from './calendar.js';
 import * as gameSystem from './gameSystem.js';
 import * as sporSystem from './sporSystem.js';
-import { PomodoroTimer, OyunTimer, updateTimerRing, requestNotificationPermission } from './timer.js';
+import * as market from './market.js';
+import * as economy from './economy.js';
+import { OyunTimer, updateTimerRing, requestNotificationPermission } from './timer.js';
 import {
     isSetupCompleted,
     saveCalendarIds,
@@ -24,12 +26,8 @@ import {
 // GLOBAL STATE
 // ========================================
 
-let currentPomodoroTimer = null;
 let currentOyunTimer = null;
 let currentOyunTimerData = null;
-
-// Aktif odak timer state (arka planda çalışan timer)
-let activeOdakTimer = null; // { sessionId, subject, pomodoroCount, timer, startTime, totalPausedTime }
 
 // Aktif oyun/borç timer state (arka planda çalışan timer)
 let activeOyunTimer = null; // { oyunData, timer, startTime, isBorcOdeme }
@@ -64,6 +62,12 @@ export async function initializeUI() {
 
     // Event listener'ları kaydet
     setupEventListeners();
+
+    // Market sistemini başlat
+    market.initMarket();
+
+    // Ekonomi sistemini başlat
+    economy.initEconomy();
 
     debugLog('UI initialization completed');
 }
@@ -106,17 +110,6 @@ function setupEventListeners() {
         btnDeadCells.addEventListener('click', () => handleOyunEkle('deadCells'));
     }
 
-    // Borç ödeme
-    const btnBorcOde = document.getElementById('btn-borc-ode');
-    if (btnBorcOde) {
-        btnBorcOde.addEventListener('click', handleBorcOde);
-    }
-
-    // Borç düzenle
-    const btnBorcEdit = document.getElementById('btn-borc-edit');
-    if (btnBorcEdit) {
-        btnBorcEdit.addEventListener('click', handleBorcEdit);
-    }
 
     // Timer controls
     const timerStartBtn = document.getElementById('timer-start-btn');
@@ -277,6 +270,11 @@ export async function showDashboard() {
     await renderOdakSection();
     renderOyunSection();
     await renderStatsSection();
+    renderMarketSection();
+
+    // Streak göstergesini güncelle
+    economy.updateStreakDisplay();
+    economy.updateGoldDisplay();
 
     // Bugün için namaz oluştur (eğer yoksa)
     const namazCreated = await calendar.checkTodayNamazCreated();
@@ -717,559 +715,248 @@ async function handleWorkoutCreate() {
 }
 
 // ========================================
-// TAM ODAK SECTION
+// TAM ODAK SECTION (YENİ BASİT TASARIM)
 // ========================================
 
+// Global state for focus timer
+let focusTimerInterval = null;
+let focusStartTime = null;
+let accumulatedGold = 0;
+let isFocusActive = false;
+
 /**
- * Tam odak bölümünü render et (yeni tasarım - esnek)
+ * Tam odak bölümünü render et (basit tasarım)
  */
 export async function renderOdakSection() {
     const container = document.getElementById('odak-content');
     const statsContainer = document.getElementById('odak-stats');
 
-    try {
-        const sessions = await calendar.getTodayOdakSessions();
-        const dailyStats = await calendar.getDailyOdakStats();
+    // Eğer timer aktifse aktif arayüzü göster
+    if (isFocusActive && focusStartTime) {
+        renderActiveFocusUI(container);
+    } else {
+        renderIdleFocusUI(container);
+    }
 
-        // Aktif timer göstergesi
-        let activeTimerHtml = '';
-        if (activeOdakTimer) {
-            const state = activeOdakTimer.timer.getState();
-            const phaseText = state.currentPhase === 'work' ? '🔥 Çalışma' :
-                             state.currentPhase === 'break' ? '☕ Mola' : '🌟 Uzun Mola';
+    // İstatistikler (basitleştirilmiş)
+    renderOdakStatsSimple(statsContainer);
+}
 
-            activeTimerHtml = `
-                <div class="active-timer-indicator">
-                    <div class="active-timer-info">
-                        <span class="timer-phase">${phaseText}</span>
-                        <span class="timer-countdown" id="active-timer-display">${state.kalanSureFormatted}</span>
-                        <span class="timer-subject">${activeOdakTimer.subject}</span>
-                        <span class="timer-progress">🍅 ${state.currentPomodoro}/${activeOdakTimer.pomodoroCount}</span>
-                    </div>
-                    <button class="btn-sm btn-primary" onclick="window.showActiveTimer()">📱 Göster</button>
-                </div>
-            `;
-        }
+/**
+ * Boşta durum arayüzü (tek buton)
+ */
+function renderIdleFocusUI(container) {
+    container.innerHTML = `
+        <div class="focus-idle-container">
+            <button id="focus-start-btn" class="btn-focus-start">
+                🔥 ODAKLAN VE KAZAN
+            </button>
+        </div>
+    `;
 
-        // Ana butonlar
-        const formattedDailyTime = formatDecimalHours(dailyStats.totalHours);
-        const buttonsHtml = `
-            ${activeTimerHtml}
-            <div class="odak-actions">
-                <button id="odak-start-now-btn" class="btn btn-primary">▶ Şimdi Başla</button>
-                <button id="odak-schedule-btn" class="btn btn-secondary">📅 Planla</button>
-            </div>
-            <div class="daily-summary">
-                <span>Bugün: <strong>${formattedDailyTime}</strong></span>
-                <span class="${dailyStats.totalHours >= 2 ? 'text-success' : 'text-secondary'}">
-                    Hedef: 2 saat ${dailyStats.totalHours >= 2 ? '✅' : ''}
-                </span>
-            </div>
-        `;
-
-        // Session kartları
-        let sessionsHtml = '';
-        if (sessions.length > 0) {
-            sessionsHtml = '<div class="odak-session-list">';
-            sessions.forEach(session => {
-                const props = session.extendedProperties?.private;
-                const status = props?.status || 'planned';
-                const subject = props?.subject || 'Çalışma';
-                const completed = parseInt(props?.completedPomodoro || 0);
-                const target = parseInt(props?.targetPomodoro || 4);
-                const startTime = new Date(session.start.dateTime);
-                const timeStr = startTime.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
-
-                const statusEmoji = status === 'completed' ? '✅' : status === 'in_progress' ? '⏳' : '📅';
-                const statusText = status === 'completed' ? 'Tamamlandı' : status === 'in_progress' ? 'Devam Ediyor' : 'Planlandı';
-
-                sessionsHtml += `
-                    <div class="odak-session-card ${status}" data-session-id="${session.id}">
-                        <div class="session-header">
-                            <h4>${statusEmoji} ${subject}</h4>
-                            <span class="session-time">${timeStr}</span>
-                        </div>
-                        <div class="session-info">
-                            <span>🍅 ${completed}/${target} Pomodoro</span>
-                            <span class="status-badge">${statusText}</span>
-                        </div>
-                        <div class="session-actions">
-                            ${status === 'in_progress' ? `<button class="btn-sm btn-primary" onclick="window.resumeOdakSession('${session.id}')">Devam Et</button>` : ''}
-                            ${status === 'planned' ? `<button class="btn-sm btn-primary" onclick="window.startOdakSession('${session.id}')">Başla</button>` : ''}
-                            ${status !== 'completed' && status !== 'cancelled' ? `<button class="btn-sm btn-secondary" onclick="window.cancelOdakSession('${session.id}')">İptal</button>` : ''}
-                        </div>
-                    </div>
-                `;
-            });
-            sessionsHtml += '</div>';
-        } else {
-            sessionsHtml = '<p class="empty-state">Bugün henüz odak session yok. Hemen başla!</p>';
-        }
-
-        container.innerHTML = buttonsHtml + sessionsHtml;
-
-        // İstatistikler
-        await renderOdakStats(statsContainer);
-
-        // Event listeners
-        document.getElementById('odak-start-now-btn').addEventListener('click', () => showOdakCreateModal(true));
-        document.getElementById('odak-schedule-btn').addEventListener('click', () => showOdakCreateModal(false));
-
-    } catch (error) {
-        console.error('Odak render error:', error);
-        container.innerHTML = '<p class="text-danger">Odak verileri yüklenemedi.</p>';
+    // Event listener
+    const startBtn = document.getElementById('focus-start-btn');
+    if (startBtn) {
+        startBtn.addEventListener('click', startFocusTimer);
     }
 }
 
 /**
- * Odak istatistiklerini render et
+ * Aktif timer arayüzü
  */
-async function renderOdakStats(container) {
-    try {
-        const [streak, weekly, monthly] = await Promise.all([
-            calendar.getOdakStreak(),
-            calendar.getWeeklyOdakStats(),
-            calendar.getMonthlyOdakStats()
-        ]);
+function renderActiveFocusUI(container) {
+    const elapsed = Math.floor((Date.now() - focusStartTime) / 1000);
+    const hours = Math.floor(elapsed / 3600);
+    const minutes = Math.floor((elapsed % 3600) / 60);
+    const seconds = elapsed % 60;
+    const timeStr = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 
-        const weeklyFormatted = formatDecimalHours(weekly.totalHours);
-        const weeklyTargetFormatted = formatDecimalHours(weekly.targetHours);
-        const monthlyFormatted = formatDecimalHours(monthly.totalHours);
-        const monthlyAvgFormatted = formatDecimalHours(monthly.avgDailyHours);
+    const streak = economy.getStreakStatus();
+    const streakClass = streak.multiplier >= 2.5 ? 'streak-fire' : streak.multiplier >= 1.5 ? 'streak-warm' : '';
 
-        container.innerHTML = `
-            <div class="odak-stats-grid">
-                <div class="stat-card streak">
-                    <div class="stat-icon">🔥</div>
-                    <div class="stat-content">
-                        <div class="stat-value">${streak.days} gün</div>
-                        <div class="stat-label">Seri (2+ saat)</div>
-                    </div>
+    container.innerHTML = `
+        <div class="focus-active-container">
+            <div class="focus-timer-display" id="focus-timer-display">${timeStr}</div>
+            
+            <div class="focus-stats">
+                <div class="focus-stat-item">
+                    <span class="focus-stat-label">Mevcut Kazanç:</span>
+                    <span class="focus-stat-value" id="focus-gold-display">🟡 0 Altın</span>
                 </div>
-                <div class="stat-card weekly">
-                    <div class="stat-icon">📅</div>
-                    <div class="stat-content">
-                        <div class="stat-value">${weeklyFormatted} / ${weeklyTargetFormatted}</div>
-                        <div class="stat-label">Bu Hafta</div>
-                        <div class="stat-progress">
-                            <div class="stat-progress-bar" style="width: ${weekly.completionRate}%"></div>
-                        </div>
-                    </div>
-                </div>
-                <div class="stat-card monthly">
-                    <div class="stat-icon">📊</div>
-                    <div class="stat-content">
-                        <div class="stat-value">${monthlyFormatted}</div>
-                        <div class="stat-label">Bu Ay</div>
-                        <div class="stat-detail">Ortalama: ${monthlyAvgFormatted}/gün</div>
-                    </div>
+                <div class="focus-stat-item ${streakClass}">
+                    <span class="focus-stat-label">⚡ Streak Çarpanı:</span>
+                    <span class="focus-stat-value" id="focus-streak-display">x${streak.multiplier.toFixed(1)}</span>
                 </div>
             </div>
-        `;
-    } catch (error) {
-        console.error('Odak stats error:', error);
-        container.innerHTML = '<p class="text-danger">İstatistikler yüklenemedi.</p>';
-    }
-}
 
-/**
- * Odak oluşturma modalı (şimdi başla veya planla)
- */
-function showOdakCreateModal(startNow = false) {
-    const now = new Date();
-    const currentTime = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
-
-    showModal(startNow ? '▶ Tam Odak Başlat' : '📅 Tam Odak Planla', `
-        <div class="form-group">
-            <label for="odak-subject">Çalışma Konusu:</label>
-            <input type="text" id="odak-subject" placeholder="Örn: JavaScript öğrenme" required>
-        </div>
-        <div class="form-group">
-            <label for="odak-pomodoro-count">Kaç Pomodoro? (1 Pomodoro = 30dk)</label>
-            <input type="number" id="odak-pomodoro-count" value="4" min="1" max="8">
-            <small class="text-secondary">4 Pomodoro = 2 saat (önerilen günlük hedef)</small>
-        </div>
-        ${!startNow ? `
-        <div class="form-group">
-            <label for="odak-schedule-time">Başlangıç Saati:</label>
-            <input type="datetime-local" id="odak-schedule-time" value="${now.toISOString().slice(0, 16)}">
-        </div>
-        ` : ''}
-    `, [
-        { text: 'İptal', className: 'btn-secondary', onClick: closeModal },
-        { text: startNow ? 'Başla' : 'Planla', className: 'btn-primary', onClick: () => handleOdakCreate(startNow) }
-    ]);
-}
-
-/**
- * Odak session oluşturma işlemi
- */
-async function handleOdakCreate(startNow) {
-    const subject = document.getElementById('odak-subject').value.trim();
-    const pomodoroCount = parseInt(document.getElementById('odak-pomodoro-count').value);
-    const scheduleTime = startNow ? null : document.getElementById('odak-schedule-time').value;
-
-    if (!subject) {
-        alert('Lütfen çalışma konusu girin!');
-        return;
-    }
-
-    if (pomodoroCount < 1 || pomodoroCount > 8) {
-        alert('Pomodoro sayısı 1-8 arası olmalı!');
-        return;
-    }
-
-    try {
-        const session = await calendar.createOdakSession({
-            subject,
-            pomodoroCount,
-            startNow,
-            scheduleTime: startNow ? null : scheduleTime
-        });
-
-        closeModal();
-        await renderOdakSection();
-
-        if (startNow) {
-            // Hemen timer'ı başlat
-            window.startOdakSession(session.id);
-        } else {
-            alert('Odak session planlandı! ✅');
-        }
-    } catch (error) {
-        console.error('Odak oluşturma hatası:', error);
-        alert('Odak session oluşturulamadı.');
-    }
-}
-
-/**
- * Odak session başlat
- */
-window.startOdakSession = async function(sessionId) {
-    const sessions = await calendar.getTodayOdakSessions();
-    const session = sessions.find(s => s.id === sessionId);
-    if (!session) return;
-
-    const props = session.extendedProperties?.private;
-    const pomodoroCount = parseInt(props?.targetPomodoro || 4);
-    const subject = props?.subject || 'Çalışma';
-
-    // Timer modalı göster
-    showOdakTimerModal(sessionId, subject, pomodoroCount);
-
-    // Durumu in_progress yap
-    await calendar.updateOdakSession(sessionId, {
-        status: 'in_progress',
-        startedAt: new Date().toISOString()
-    });
-};
-
-/**
- * Odak session devam ettir
- */
-window.resumeOdakSession = async function(sessionId) {
-    // Aynı startOdakSession ile devam
-    await window.startOdakSession(sessionId);
-};
-
-/**
- * Odak session iptal et
- */
-window.cancelOdakSession = async function(sessionId) {
-    if (!confirm('Bu odak session iptal edilecek. Emin misiniz?')) {
-        return;
-    }
-
-    await calendar.updateOdakSession(sessionId, {
-        status: 'cancelled'
-    });
-
-    await renderOdakSection();
-};
-
-/**
- * Aktif timer'ı göster (tekrar modal aç)
- */
-window.showActiveTimer = function() {
-    if (!activeOdakTimer) return;
-
-    const modal = document.getElementById('general-modal');
-    const modalTitle = document.getElementById('modal-title');
-    const modalBody = document.getElementById('modal-body');
-    const modalFooter = document.getElementById('modal-footer');
-
-    modalTitle.textContent = `🎯 ${activeOdakTimer.subject}`;
-
-    const state = activeOdakTimer.timer.getState();
-    const phaseText = state.currentPhase === 'work' ? '🔥 Çalışma Zamanı' :
-                     state.currentPhase === 'break' ? '☕ Mola' : '🌟 Uzun Mola';
-
-    modalBody.innerHTML = `
-        <div class="odak-timer-container">
-            <div class="odak-timer-display">
-                <div class="odak-timer-ring-container">
-                    <svg width="200" height="200" class="timer-ring">
-                        <circle cx="100" cy="100" r="90" class="timer-ring-bg"></circle>
-                        <circle cx="100" cy="100" r="90" class="timer-ring-progress" id="odak-timer-progress"></circle>
-                    </svg>
-                    <div class="timer-text" id="odak-timer-text">${state.kalanSureFormatted}</div>
-                </div>
-                <div class="odak-timer-info">
-                    <div id="odak-phase-text">${phaseText}</div>
-                    <div id="odak-pomodoro-count">${state.currentPomodoro}/${activeOdakTimer.pomodoroCount} Pomodoro</div>
-                </div>
-            </div>
+            <button id="focus-stop-btn" class="btn-focus-stop">
+                ⛔ Bitir ve Topla
+            </button>
         </div>
     `;
 
-    modalFooter.innerHTML = `
-        <button class="btn btn-secondary" id="odak-timer-pause-btn">${activeOdakTimer.timer.isPaused ? '▶ Devam Et' : '⏸ Duraklat'}</button>
-        <button class="btn btn-danger" id="odak-timer-finish-btn">⏹ Erken Bitir</button>
-    `;
-
-    // Event listeners (pause ve finish)
-    setupTimerModalButtons();
-
-    modal.style.display = 'flex';
-
-    // Timer zaten çalışıyor, sadece UI'yi güncelle
-    updateActiveTimerUI();
-};
-
-/**
- * Odak timer modal'ını göster (yeni timer başlat)
- */
-function showOdakTimerModal(sessionId, subject, pomodoroCount) {
-    const modal = document.getElementById('general-modal');
-    const modalTitle = document.getElementById('modal-title');
-    const modalBody = document.getElementById('modal-body');
-    const modalFooter = document.getElementById('modal-footer');
-
-    modalTitle.textContent = `🎯 ${subject}`;
-
-    modalBody.innerHTML = `
-        <div class="odak-timer-container">
-            <div class="odak-timer-display">
-                <div class="odak-timer-ring-container">
-                    <svg width="200" height="200" class="timer-ring">
-                        <circle cx="100" cy="100" r="90" class="timer-ring-bg"></circle>
-                        <circle cx="100" cy="100" r="90" class="timer-ring-progress" id="odak-timer-progress"></circle>
-                    </svg>
-                    <div class="timer-text" id="odak-timer-text">25:00</div>
-                </div>
-                <div class="odak-timer-info">
-                    <div id="odak-phase-text">Çalışma Zamanı</div>
-                    <div id="odak-pomodoro-count">0/${pomodoroCount} Pomodoro</div>
-                </div>
-            </div>
-        </div>
-    `;
-
-    modalFooter.innerHTML = `
-        <button class="btn btn-secondary" id="odak-timer-pause-btn">⏸ Duraklat</button>
-        <button class="btn btn-danger" id="odak-timer-finish-btn">⏹ Erken Bitir</button>
-    `;
-
-    modal.style.display = 'flex';
-
-    // Timer'ı başlat
-    startOdakTimer(sessionId, subject, pomodoroCount);
+    // Event listener
+    const stopBtn = document.getElementById('focus-stop-btn');
+    if (stopBtn) {
+        stopBtn.addEventListener('click', stopFocusTimer);
+    }
 }
 
 /**
  * Odak timer'ı başlat
  */
-function startOdakTimer(sessionId, subject, pomodoroCount) {
-    // Eski timer'ı tamamen temizle
-    if (currentPomodoroTimer) {
-        currentPomodoroTimer.reset();
-        currentPomodoroTimer = null;
+function startFocusTimer() {
+    focusStartTime = Date.now();
+    accumulatedGold = 0;
+    isFocusActive = true;
+    economy.startStreak();
+
+    // UI'yi güncelle
+    renderOdakSection();
+
+    // Timer interval'i başlat
+    focusTimerInterval = setInterval(() => {
+        updateFocusTimer();
+    }, 1000);
+
+    debugLog('Focus timer started');
+}
+
+/**
+ * Odak timer'ı güncelle
+ */
+function updateFocusTimer() {
+    if (!focusStartTime || !isFocusActive) return;
+
+    const elapsed = Math.floor((Date.now() - focusStartTime) / 1000);
+    const hours = Math.floor(elapsed / 3600);
+    const minutes = Math.floor((elapsed % 3600) / 60);
+    const seconds = elapsed % 60;
+    const timeStr = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+
+    // Timer display'i güncelle
+    const timerDisplay = document.getElementById('focus-timer-display');
+    if (timerDisplay) {
+        timerDisplay.textContent = timeStr;
     }
 
-    // Session storage'ı temizle (eski state kalmasın)
-    sessionStorage.removeItem('gunluk_sistem_timer_state');
+    // Streak güncelle
+    economy.updateStreak();
+    const streak = economy.getStreakStatus();
 
-    // Yeni timer oluştur
-    currentPomodoroTimer = new PomodoroTimer({ pomodoroSayisi: pomodoroCount });
-
-    let startTime = Date.now();
-    let totalPausedTime = 0;
-
-    // Active timer state'e kaydet
-    activeOdakTimer = {
-        sessionId,
-        subject,
-        pomodoroCount,
-        timer: currentPomodoroTimer,
-        startTime,
-        totalPausedTime
-    };
-
-    // İlk UI güncellemesi (25:00 göster)
-    const initialState = currentPomodoroTimer.getState();
-    const ringProgress = document.getElementById('odak-timer-progress');
-
-    document.getElementById('odak-timer-text').textContent = initialState.kalanSureFormatted;
-    document.getElementById('odak-phase-text').textContent = '🔥 Çalışma Zamanı';
-    document.getElementById('odak-pomodoro-count').textContent = `0/${pomodoroCount} Pomodoro`;
-
-    // Progress ring güncelle (0-100 arası progress)
-    const initialProgress = (initialState.kalanSure / (25 * 60)) * 100;
-    updateTimerRing(initialProgress, ringProgress);
-
-    currentPomodoroTimer.onTick((state) => {
-        document.getElementById('odak-timer-text').textContent = state.kalanSureFormatted;
-        document.getElementById('odak-phase-text').textContent =
-            state.currentPhase === 'work' ? '🔥 Çalışma Zamanı' :
-            state.currentPhase === 'break' ? '☕ Mola' : '🌟 Uzun Mola';
-        document.getElementById('odak-pomodoro-count').textContent = `${state.currentPomodoro}/${pomodoroCount} Pomodoro`;
-
-        // Progress ring güncelle (0-100 arası progress)
-        const totalTime = state.currentPhase === 'work' ? 25 * 60 : 5 * 60;
-        const progress = (state.kalanSure / totalTime) * 100;
-        updateTimerRing(progress, ringProgress);
-    });
-
-    currentPomodoroTimer.onComplete(async (result) => {
-        const actualDuration = Math.round((Date.now() - startTime - totalPausedTime) / 60000);
-
-        await calendar.updateOdakSession(sessionId, {
-            status: 'completed',
-            completedPomodoro: result.completedPomodoros?.toString() || pomodoroCount.toString(),
-            actualDuration: actualDuration.toString()
-        });
-
-        closeModal();
-        currentPomodoroTimer = null;
-        activeOdakTimer = null; // Aktif timer temizle
-        await renderOdakSection();
-        alert(`🎉 Harika iş! ${result.completedPomodoros || pomodoroCount} Pomodoro tamamlandı!`);
-    });
-
-    currentPomodoroTimer.start();
-
-    // Pause butonu
-    let pauseStartTime = null;
-    document.getElementById('odak-timer-pause-btn').addEventListener('click', function() {
-        if (currentPomodoroTimer.isPaused) {
-            currentPomodoroTimer.resume();
-            this.textContent = '⏸ Duraklat';
-            totalPausedTime += Date.now() - pauseStartTime;
-        } else {
-            currentPomodoroTimer.pause();
-            this.textContent = '▶ Devam Et';
-            pauseStartTime = Date.now();
+    // Streak display'i güncelle
+    const streakDisplay = document.getElementById('focus-streak-display');
+    if (streakDisplay) {
+        streakDisplay.textContent = `x${streak.multiplier.toFixed(1)}`;
+        
+        // Renk güncelle
+        const statItem = streakDisplay.closest('.focus-stat-item');
+        if (statItem) {
+            statItem.className = 'focus-stat-item';
+            if (streak.multiplier >= 2.5) {
+                statItem.classList.add('streak-fire');
+            } else if (streak.multiplier >= 1.5) {
+                statItem.classList.add('streak-warm');
+            }
         }
-    });
+    }
 
-    // Erken bitir butonu
-    document.getElementById('odak-timer-finish-btn').addEventListener('click', async function() {
-        if (!confirm('Tamamlanan pomodorolar kaydedilecek. Erken bitirmek istiyor musunuz?')) {
-            return;
+    // Altın kazanma hesapla (her saniye)
+    const minutesElapsed = elapsed / 60;
+    const newAccumulatedGold = economy.calculateGoldEarned(minutesElapsed);
+
+    // Her saniye güncelle (koşul kaldırıldı - her zaman güncelle)
+    accumulatedGold = newAccumulatedGold;
+    
+    // Gold display'i güncelle
+    const goldDisplay = document.getElementById('focus-gold-display');
+    if (goldDisplay) {
+        goldDisplay.textContent = `🟡 ${accumulatedGold} Altın`;
+        
+        // Görsel geri bildirim: Altın arttığında parlaklık animasyonu
+        if (newAccumulatedGold > 0) {
+            goldDisplay.classList.add('gold-gain-pulse');
+            setTimeout(() => {
+                goldDisplay.classList.remove('gold-gain-pulse');
+            }, 500);
         }
-
-        const completedPomodoros = currentPomodoroTimer.currentPomodoro;
-        const actualDuration = Math.round((Date.now() - startTime - totalPausedTime) / 60000);
-
-        await calendar.updateOdakSession(sessionId, {
-            status: 'completed',
-            completedPomodoro: completedPomodoros.toString(),
-            actualDuration: actualDuration.toString()
-        });
-
-        currentPomodoroTimer.finishEarly();
-        closeModal();
-        currentPomodoroTimer = null;
-        activeOdakTimer = null; // Aktif timer temizle
-        await renderOdakSection();
-        alert(`${completedPomodoros} Pomodoro tamamlandı!`);
-    });
+    }
 }
 
 /**
- * Timer modal butonlarını setup et (pause ve finish için)
+ * Odak timer'ı durdur ve altını topla
  */
-function setupTimerModalButtons() {
-    if (!activeOdakTimer) return;
+function stopFocusTimer() {
+    if (!isFocusActive) return;
 
-    const pauseBtn = document.getElementById('odak-timer-pause-btn');
-    const finishBtn = document.getElementById('odak-timer-finish-btn');
+    // Timer'ı durdur
+    if (focusTimerInterval) {
+        clearInterval(focusTimerInterval);
+        focusTimerInterval = null;
+    }
 
-    // Pause butonu
-    pauseBtn.addEventListener('click', function() {
-        if (activeOdakTimer.timer.isPaused) {
-            activeOdakTimer.timer.resume();
-            this.textContent = '⏸ Duraklat';
-            activeOdakTimer.totalPausedTime += Date.now() - activeOdakTimer.pauseStartTime;
-        } else {
-            activeOdakTimer.timer.pause();
-            this.textContent = '▶ Devam Et';
-            activeOdakTimer.pauseStartTime = Date.now();
+    // Biriken altını ekle
+    if (accumulatedGold > 0) {
+        // Ana cüzdana ekle
+        market.addGold(accumulatedGold);
+        
+        // Üst bar'daki altın göstergesini güncelle
+        market.updateGoldDisplay();
+        economy.updateGoldDisplay();
+        
+        // Bugünkü toplam kazancı güncelle
+        const todayEarned = parseInt(localStorage.getItem('gunluk_sistem_total_earned_today') || '0');
+        localStorage.setItem('gunluk_sistem_total_earned_today', (todayEarned + accumulatedGold).toString());
+        
+        // Görsel geri bildirim: Üst bar'da altın animasyonu
+        const topGoldDisplay = document.getElementById('player-gold');
+        if (topGoldDisplay) {
+            topGoldDisplay.classList.add('gold-gain-animation');
+            setTimeout(() => {
+                topGoldDisplay.classList.remove('gold-gain-animation');
+            }, 1000);
         }
-    });
+        
+        alert(`🎉 Tebrikler! ${accumulatedGold} Altın kazandın! 💰`);
+    } else {
+        alert('Henüz altın kazanmadın. Biraz daha çalış! 💪');
+    }
 
-    // Erken bitir butonu
-    finishBtn.addEventListener('click', async function() {
-        if (!confirm('Tamamlanan pomodorolar kaydedilecek. Erken bitirmek istiyor musunuz?')) {
-            return;
-        }
+    // State'i sıfırla
+    isFocusActive = false;
+    focusStartTime = null;
+    accumulatedGold = 0;
 
-        const completedPomodoros = activeOdakTimer.timer.currentPomodoro;
-        const actualDuration = Math.round((Date.now() - activeOdakTimer.startTime - activeOdakTimer.totalPausedTime) / 60000);
-
-        await calendar.updateOdakSession(activeOdakTimer.sessionId, {
-            status: 'completed',
-            completedPomodoro: completedPomodoros.toString(),
-            actualDuration: actualDuration.toString()
-        });
-
-        activeOdakTimer.timer.finishEarly();
-        closeModal();
-        activeOdakTimer = null;
-        currentPomodoroTimer = null;
-        await renderOdakSection();
-        alert(`${completedPomodoros} Pomodoro tamamlandı!`);
-    });
+    // UI'yi güncelle
+    renderOdakSection();
+    
+    debugLog('Focus timer stopped');
 }
 
 /**
- * Aktif timer UI'sini güncelle (modal açıkken)
+ * Basitleştirilmiş istatistikler
  */
-function updateActiveTimerUI() {
-    if (!activeOdakTimer) return;
+function renderOdakStatsSimple(container) {
+    if (!container) return;
 
-    const updateUI = () => {
-        const state = activeOdakTimer.timer.getState();
-        const timerText = document.getElementById('odak-timer-text');
-        const phaseText = document.getElementById('odak-phase-text');
-        const pomodoroCount = document.getElementById('odak-pomodoro-count');
-        const ringProgress = document.getElementById('odak-timer-progress');
+    // Bugünkü toplam kazanç (localStorage'dan)
+    const todayEarned = parseInt(localStorage.getItem('gunluk_sistem_total_earned_today') || '0');
 
-        if (!timerText) return; // Modal kapalı
-
-        timerText.textContent = state.kalanSureFormatted;
-        phaseText.textContent = state.currentPhase === 'work' ? '🔥 Çalışma Zamanı' :
-                               state.currentPhase === 'break' ? '☕ Mola' : '🌟 Uzun Mola';
-        pomodoroCount.textContent = `${state.currentPomodoro}/${activeOdakTimer.pomodoroCount} Pomodoro`;
-
-        // Progress ring güncelle
-        const totalTime = state.currentPhase === 'work' ? 25 * 60 : 5 * 60;
-        const progress = (state.kalanSure / totalTime) * 100;
-        updateTimerRing(progress, ringProgress);
-
-        // Aktif gösterge de varsa güncelle
-        const activeDisplay = document.getElementById('active-timer-display');
-        if (activeDisplay) {
-            activeDisplay.textContent = state.kalanSureFormatted;
-        }
-    };
-
-    // İlk update
-    updateUI();
-
-    // Tick callback ekle (eğer yoksa)
-    activeOdakTimer.timer.onTick(updateUI);
+    container.innerHTML = `
+        <div class="odak-stats-simple">
+            <div class="stat-card">
+                <div class="stat-icon">💰</div>
+                <div class="stat-content">
+                    <div class="stat-value">${todayEarned}</div>
+                    <div class="stat-label">Bugün Kazanılan Altın</div>
+                </div>
+            </div>
+        </div>
+    `;
 }
+
+
+// Eski timer fonksiyonları kaldırıldı - yeni basit sistem kullanılıyor
 
 // ========================================
 // OYUN SECTION
@@ -1279,7 +966,6 @@ function updateActiveTimerUI() {
  * Oyun bölümünü render et
  */
 export function renderOyunSection() {
-    updateBorcDisplay();
     renderActiveOyunTimer(); // Aktif timer göstergesi
     renderBugunOyunlar();
 }
@@ -1312,63 +998,13 @@ function renderActiveOyunTimer() {
         <button class="btn-sm btn-primary" onclick="window.showActiveGameTimer()">📱 Göster</button>
     `;
 
-    // Borç göstergesinin altına ekle
-    const borcDisplay = container.querySelector('.borc-display');
-    if (borcDisplay) {
-        borcDisplay.insertAdjacentElement('afterend', indicator);
+    // Oyun butonlarının altına ekle
+    const oyunButtons = container.querySelector('.oyun-buttons');
+    if (oyunButtons) {
+        oyunButtons.insertAdjacentElement('afterend', indicator);
     }
 }
 
-/**
- * Borç göstergesini güncelle
- */
-export function updateBorcDisplay() {
-    const borc = gameSystem.aktifBorcGetir();
-    const oran = gameSystem.borcOraniHesapla();
-    const limitAsimi = gameSystem.borcLimitKontrol();
-    const borcYuzdesi = (borc.toplam / 25) * 100;
-
-    // Borç display'ine kırmızı uyarı ekle
-    const borcDisplay = document.getElementById('borc-display');
-    const borcValue = document.getElementById('borc-value');
-    const borcProgressBar = document.getElementById('borc-progress-bar');
-
-    borcValue.textContent = `${borc.toplam} / 25 dakika`;
-    borcProgressBar.style.width = `${oran * 100}%`;
-
-    // %80+ ise kırmızı uyarı
-    if (borcYuzdesi >= 80) {
-        borcDisplay.classList.add('borc-critical');
-        borcValue.classList.add('borc-critical-text');
-    } else {
-        borcDisplay.classList.remove('borc-critical');
-        borcValue.classList.remove('borc-critical-text');
-    }
-
-    // Borç ödeme bölümünü göster/gizle
-    const borcOdeSection = document.getElementById('borc-ode-section');
-    const borcOdeSure = document.getElementById('borc-ode-sure');
-
-    if (borc.toplam > 0) {
-        borcOdeSection.style.display = 'block';
-        borcOdeSure.textContent = borc.toplam;
-    } else {
-        borcOdeSection.style.display = 'none';
-    }
-
-    // Oyun butonlarını enable/disable
-    const oyunButtons = [
-        document.getElementById('btn-lol-arena'),
-        document.getElementById('btn-lol-tft'),
-        document.getElementById('btn-dead-cells')
-    ];
-
-    oyunButtons.forEach(btn => {
-        if (btn) {
-            btn.disabled = limitAsimi;
-        }
-    });
-}
 
 /**
  * Bugünkü oyunları render et
@@ -1428,7 +1064,7 @@ function renderBugunOyunlar() {
 }
 
 /**
- * Oyun ekleme işlemi
+ * Oyun ekleme işlemi (Basitleştirilmiş - Sadece ödeme yap)
  */
 function handleOyunEkle(oyunId) {
     const oyunAyar = gameSystem.tumOyunlariGetir().find(o => o.id === oyunId);
@@ -1438,53 +1074,28 @@ function handleOyunEkle(oyunId) {
         return;
     }
 
-    // Borç kontrolü
-    const eklenebilir = gameSystem.oyunEklenebilirMi();
-    if (!eklenebilir.yapilabilir) {
-        alert(eklenebilir.mesaj);
+    // Altın bedelini kontrol et ve öde
+    const fee = economy.getGameFee(oyunId);
+    const stats = market.getPlayerStats();
+    
+    // Katı bakiye kontrolü - yetersizse direkt reddet
+    if (stats.gold < fee) {
+        alert(`⛔ Yetersiz Bakiye! ${fee} altın gerekli, senin ${stats.gold} altının var.`);
         return;
     }
 
-    if (oyunAyar.type === 'siralama') {
-        // Sıralama iste
-        showModal(`${oyunAyar.emoji} ${oyunAyar.name}`, `
-            <div class="form-group">
-                <label for="oyun-siralama">Kaçıncı oldun?</label>
-                <select id="oyun-siralama">
-                    ${Array.from({ length: 8 }, (_, i) => i + 1).map(n =>
-                        `<option value="${n}">${n}. Sıra (${n * oyunAyar.carpan} dakika)</option>`
-                    ).join('')}
-                </select>
-            </div>
-            <div class="form-group">
-                <label for="oyun-not">Not (opsiyonel):</label>
-                <textarea id="oyun-not" rows="2" placeholder="Oyun hakkında not ekle..."></textarea>
-            </div>
-        `, [
-            { text: 'İptal', className: 'btn-secondary', onClick: closeModal },
-            { text: 'Ekle', className: 'btn-primary', onClick: () => {
-                const siralama = parseInt(document.getElementById('oyun-siralama').value);
-                const not = document.getElementById('oyun-not').value.trim();
-                closeModal();
-                createOyunTimer(oyunId, siralama, not);
-            }}
-        ]);
-    } else if (oyunAyar.type === 'sayac') {
-        // Not iste
-        showModal(`${oyunAyar.emoji} ${oyunAyar.name}`, `
-            <div class="form-group">
-                <label for="oyun-not">Not (opsiyonel):</label>
-                <textarea id="oyun-not" rows="2" placeholder="Oyun hakkında not ekle..."></textarea>
-            </div>
-        `, [
-            { text: 'İptal', className: 'btn-secondary', onClick: closeModal },
-            { text: 'Ekle', className: 'btn-primary', onClick: () => {
-                const not = document.getElementById('oyun-not').value.trim();
-                closeModal();
-                createOyunTimer(oyunId, 1, not);
-            }}
-        ]);
+    // Bedeli öde
+    const paymentSuccess = economy.payGameFee(oyunId);
+    if (!paymentSuccess) {
+        alert('⛔ Ödeme başarısız!');
+        return;
     }
+    
+    // Altın gösterimini güncelle
+    economy.updateGoldDisplay();
+    
+    // İyi eğlenceler mesajı
+    alert(`🎮 İyi eğlenceler! ${oyunAyar.emoji} ${oyunAyar.name} için ${fee} altın ödendi.`);
 }
 
 /**
@@ -2327,21 +1938,54 @@ export function showModal(title, content, buttons = []) {
  * Modal kapatma handler (özel logic ile)
  */
 function handleModalClose() {
-    // Eğer aktif odak timer varsa, sadece modalı kapat (timer devam etsin)
-    if (activeOdakTimer) {
-        const modal = document.getElementById('general-modal');
-        modal.style.display = 'none';
-        // Timer arka planda çalışmaya devam eder
-        renderOdakSection(); // Aktif timer göstergesini göster
-    } else {
-        closeModal();
-    }
+    closeModal();
 }
 
 export function closeModal() {
     const modal = document.getElementById('general-modal');
     modal.style.display = 'none';
 }
+
+// ========================================
+// MARKET SECTION
+// ========================================
+
+/**
+ * Market section'ı render et
+ */
+export function renderMarketSection() {
+    const container = document.getElementById('market-content');
+    if (!container) return;
+
+    const items = market.getMarketItems();
+
+    container.innerHTML = '';
+
+    items.forEach(item => {
+        const itemCard = document.createElement('div');
+        itemCard.className = 'market-item';
+
+        itemCard.innerHTML = `
+            <div class="market-item-emoji">${item.emoji}</div>
+            <div class="market-item-name">${item.name}</div>
+            <div class="market-item-price">${item.price} Altın</div>
+            <div class="market-item-description">${item.description}</div>
+            <button class="market-item-btn" onclick="window.buyMarketItem('${item.id}', '${item.name}', ${item.price})">
+                Satın Al
+            </button>
+        `;
+
+        container.appendChild(itemCard);
+    });
+}
+
+/**
+ * Market öğesi satın al (global function)
+ */
+window.buyMarketItem = function(itemId, itemName, price) {
+    market.buyItem(itemName, price);
+    renderMarketSection(); // UI'yi güncelle
+};
 
 // ========================================
 // EXPORTS & INIT
@@ -2354,6 +1998,37 @@ if (document.readyState === 'loading') {
     initializeUI();
 }
 
+/**
+ * Altın kazanma bildirimi göster
+ */
+function showGoldGainNotification(amount) {
+    // Modal içinde altın kazanma gösterimi
+    const modalBody = document.getElementById('modal-body');
+    if (modalBody) {
+        const notification = document.createElement('div');
+        notification.className = 'gold-gain-notification';
+        notification.textContent = `+${amount} Altın`;
+        notification.style.cssText = `
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(255, 215, 0, 0.9);
+            color: #1a1a1a;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-weight: bold;
+            font-size: 1.1rem;
+            z-index: 1000;
+            animation: goldNotificationSlide 2s ease-out forwards;
+        `;
+        modalBody.appendChild(notification);
+
+        setTimeout(() => {
+            notification.remove();
+        }, 2000);
+    }
+}
+
 export default {
     initializeUI,
     showLoginScreen,
@@ -2363,8 +2038,8 @@ export default {
     renderSporSection,
     renderOdakSection,
     renderOyunSection,
-    updateBorcDisplay,
     renderStatsSection,
+    renderMarketSection,
     showModal,
     closeModal,
     showOyunTimerModal,

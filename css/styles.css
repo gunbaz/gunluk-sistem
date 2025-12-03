@@ -1872,3 +1872,412 @@ body {
 .mb-1 { margin-bottom: var(--spacing-sm); }
 .mb-2 { margin-bottom: var(--spacing-md); }
 .mb-3 { margin-bottom: var(--spacing-lg); }
+
+/* ========================================
+   PLAYER STATS BAR (GAMIFICATION)
+======================================== */
+
+.player-stats-bar {
+    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+    padding: var(--spacing-md) var(--spacing-lg);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    box-shadow: var(--shadow-md);
+    border-bottom: 2px solid rgba(255, 255, 255, 0.1);
+}
+
+.player-stats-left {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-md);
+    flex: 1;
+    flex-wrap: wrap;
+}
+
+.player-level {
+    font-weight: bold;
+    color: #10b981;
+    font-size: 1rem;
+    white-space: nowrap;
+}
+
+.xp-bar-container {
+    flex: 1;
+    max-width: 300px;
+    height: 20px;
+    background-color: rgba(255, 255, 255, 0.1);
+    border-radius: var(--radius-full);
+    overflow: hidden;
+    position: relative;
+}
+
+.xp-bar {
+    height: 100%;
+    background: linear-gradient(90deg, #10b981 0%, #34d399 100%);
+    border-radius: var(--radius-full);
+    transition: width 0.3s ease;
+    box-shadow: 0 0 10px rgba(16, 185, 129, 0.5);
+}
+
+.xp-text {
+    color: rgba(255, 255, 255, 0.8);
+    font-size: 0.875rem;
+    white-space: nowrap;
+}
+
+.player-stats-right {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-sm);
+}
+
+.gold-icon {
+    font-size: 1.5rem;
+    filter: drop-shadow(0 0 5px rgba(255, 215, 0, 0.5));
+}
+
+.player-gold {
+    color: #ffd700;
+    font-size: 1.5rem;
+    font-weight: bold;
+    text-shadow: 0 0 10px rgba(255, 215, 0, 0.8);
+    transition: all 0.3s ease;
+}
+
+.player-gold.gold-gain-animation {
+    animation: goldPulse 0.5s ease;
+    transform: scale(1.2);
+}
+
+.player-gold.negative-balance {
+    color: #ef4444;
+    text-shadow: 0 0 10px rgba(239, 68, 68, 0.8);
+}
+
+.streak-display {
+    color: rgba(255, 255, 255, 0.9);
+    font-size: 0.9rem;
+    font-weight: bold;
+    white-space: nowrap;
+    padding: var(--spacing-xs) var(--spacing-sm);
+    border-radius: var(--radius-md);
+    background: rgba(255, 255, 255, 0.1);
+    transition: all 0.3s ease;
+}
+
+.streak-display.streak-warm {
+    background: linear-gradient(135deg, rgba(251, 146, 60, 0.3) 0%, rgba(249, 115, 22, 0.3) 100%);
+    color: #fb923c;
+    box-shadow: 0 0 10px rgba(251, 146, 60, 0.3);
+}
+
+.streak-display.streak-fire {
+    background: linear-gradient(135deg, rgba(239, 68, 68, 0.4) 0%, rgba(251, 146, 60, 0.4) 100%);
+    color: #fbbf24;
+    box-shadow: 0 0 15px rgba(239, 68, 68, 0.5);
+    animation: fireGlow 2s ease-in-out infinite;
+}
+
+@keyframes fireGlow {
+    0%, 100% {
+        box-shadow: 0 0 15px rgba(239, 68, 68, 0.5);
+    }
+    50% {
+        box-shadow: 0 0 25px rgba(239, 68, 68, 0.8), 0 0 35px rgba(251, 146, 60, 0.6);
+    }
+}
+
+.game-fee {
+    display: block;
+    font-size: 0.75rem;
+    color: #ffd700;
+    margin-top: var(--spacing-xs);
+    font-weight: bold;
+}
+
+@keyframes goldPulse {
+    0%, 100% {
+        transform: scale(1);
+    }
+    50% {
+        transform: scale(1.3);
+    }
+}
+
+@keyframes goldFloat {
+    0% {
+        opacity: 1;
+        transform: translateY(0);
+    }
+    100% {
+        opacity: 0;
+        transform: translateY(-30px);
+    }
+}
+
+.gold-gain-text {
+    position: absolute;
+    color: #ffd700;
+    font-weight: bold;
+    font-size: 1.2em;
+    animation: goldFloat 1s ease-out forwards;
+    pointer-events: none;
+    z-index: 1000;
+}
+
+/* ========================================
+   MARKET SECTION
+======================================== */
+
+.market-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: var(--spacing-lg);
+    margin-top: var(--spacing-md);
+}
+
+.market-item {
+    background: var(--bg-secondary);
+    border: 2px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    padding: var(--spacing-lg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    transition: all 0.3s ease;
+    cursor: pointer;
+}
+
+.market-item:hover {
+    border-color: var(--color-primary);
+    box-shadow: var(--shadow-md);
+    transform: translateY(-2px);
+}
+
+.market-item-emoji {
+    font-size: 3rem;
+    margin-bottom: var(--spacing-sm);
+}
+
+.market-item-name {
+    font-size: 1.25rem;
+    font-weight: bold;
+    color: var(--text-primary);
+    margin-bottom: var(--spacing-xs);
+}
+
+.market-item-price {
+    color: #ffd700;
+    font-size: 1.5rem;
+    font-weight: bold;
+    margin-bottom: var(--spacing-md);
+    text-shadow: 0 0 5px rgba(255, 215, 0, 0.5);
+}
+
+.market-item-description {
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+    margin-bottom: var(--spacing-md);
+}
+
+.market-item-btn {
+    width: 100%;
+    padding: var(--spacing-sm) var(--spacing-md);
+    background: var(--color-primary);
+    color: white;
+    border: none;
+    border-radius: var(--radius-md);
+    font-weight: bold;
+    cursor: pointer;
+    transition: all 0.3s ease;
+}
+
+.market-item-btn:hover {
+    background: var(--color-info);
+    transform: scale(1.05);
+}
+
+.market-item-btn:active {
+    transform: scale(0.98);
+}
+
+/* ========================================
+   FOCUS TIMER (YENİ BASİT TASARIM)
+======================================== */
+
+.focus-idle-container {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 300px;
+    padding: var(--spacing-xl);
+}
+
+.btn-focus-start {
+    font-size: 2.5rem;
+    font-weight: bold;
+    padding: var(--spacing-xl) var(--spacing-xl);
+    background: linear-gradient(135deg, #ef4444 0%, #f97316 50%, #fbbf24 100%);
+    color: white;
+    border: none;
+    border-radius: var(--radius-lg);
+    cursor: pointer;
+    box-shadow: 0 10px 30px rgba(239, 68, 68, 0.4);
+    transition: all 0.3s ease;
+    animation: focusButtonPulse 2s ease-in-out infinite;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+}
+
+.btn-focus-start:hover {
+    transform: scale(1.05);
+    box-shadow: 0 15px 40px rgba(239, 68, 68, 0.6);
+}
+
+.btn-focus-start:active {
+    transform: scale(0.98);
+}
+
+@keyframes focusButtonPulse {
+    0%, 100% {
+        box-shadow: 0 10px 30px rgba(239, 68, 68, 0.4);
+    }
+    50% {
+        box-shadow: 0 10px 40px rgba(239, 68, 68, 0.7), 0 0 60px rgba(239, 68, 68, 0.3);
+    }
+}
+
+.focus-active-container {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--spacing-xl);
+    padding: var(--spacing-xl);
+}
+
+.focus-timer-display {
+    font-size: 4rem;
+    font-weight: bold;
+    font-family: 'Courier New', monospace;
+    color: var(--text-primary);
+    text-align: center;
+    letter-spacing: 0.1em;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+}
+
+.focus-stats {
+    display: flex;
+    gap: var(--spacing-lg);
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.focus-stat-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--spacing-sm);
+    padding: var(--spacing-md);
+    background: var(--bg-secondary);
+    border-radius: var(--radius-md);
+    border: 2px solid var(--border-color);
+    min-width: 200px;
+    transition: all 0.3s ease;
+}
+
+.focus-stat-item.streak-warm {
+    border-color: #fb923c;
+    background: linear-gradient(135deg, rgba(251, 146, 60, 0.1) 0%, rgba(249, 115, 22, 0.1) 100%);
+    box-shadow: 0 0 15px rgba(251, 146, 60, 0.3);
+}
+
+.focus-stat-item.streak-fire {
+    border-color: #ef4444;
+    background: linear-gradient(135deg, rgba(239, 68, 68, 0.15) 0%, rgba(251, 146, 60, 0.15) 100%);
+    box-shadow: 0 0 20px rgba(239, 68, 68, 0.5);
+    animation: fireGlow 2s ease-in-out infinite;
+}
+
+.focus-stat-label {
+    font-size: 0.875rem;
+    color: var(--text-secondary);
+    font-weight: 500;
+}
+
+.focus-stat-value {
+    font-size: 1.5rem;
+    font-weight: bold;
+    color: var(--text-primary);
+    transition: all 0.3s ease;
+}
+
+#focus-gold-display.gold-gain-pulse {
+    animation: goldPulse 0.5s ease;
+    color: #ffd700;
+    text-shadow: 0 0 10px rgba(255, 215, 0, 0.8);
+}
+
+.focus-stat-item.streak-warm .focus-stat-value {
+    color: #fb923c;
+}
+
+.focus-stat-item.streak-fire .focus-stat-value {
+    color: #fbbf24;
+    text-shadow: 0 0 10px rgba(251, 191, 36, 0.8);
+}
+
+.btn-focus-stop {
+    font-size: 1.5rem;
+    font-weight: bold;
+    padding: var(--spacing-md) var(--spacing-xl);
+    background: #ef4444;
+    color: white;
+    border: none;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    box-shadow: 0 5px 15px rgba(239, 68, 68, 0.4);
+    transition: all 0.3s ease;
+}
+
+.btn-focus-stop:hover {
+    background: #dc2626;
+    transform: scale(1.05);
+    box-shadow: 0 8px 20px rgba(239, 68, 68, 0.6);
+}
+
+.btn-focus-stop:active {
+    transform: scale(0.98);
+}
+
+.odak-stats-simple {
+    display: flex;
+    justify-content: center;
+    gap: var(--spacing-md);
+    margin-top: var(--spacing-md);
+}
+
+.odak-stats-simple .stat-card {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-md);
+    padding: var(--spacing-md);
+    background: var(--bg-secondary);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-color);
+}
+
+.odak-stats-simple .stat-icon {
+    font-size: 2rem;
+}
+
+.odak-stats-simple .stat-value {
+    font-size: 1.5rem;
+    font-weight: bold;
+    color: var(--text-primary);
+}
+
+.odak-stats-simple .stat-label {
+    font-size: 0.875rem;
+    color: var(--text-secondary);
+}
